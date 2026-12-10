@@ -245,7 +245,8 @@ fn start_and_wait(exe: &Path, install: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn apply(install: &Path, project: &str) -> Result<(), String> {
+/// Resolves `project` to an absolute project.json inside a Workshop folder.
+pub fn validate(install: &Path, project: &str) -> Result<String, String> {
     let abs_path = fs::canonicalize(project)
         .map_err(|e| format!("Failed to resolve path '{}': {}", project, e))?;
     let is_manifest = abs_path.file_name().is_some_and(|name| name == "project.json");
@@ -255,10 +256,12 @@ pub fn apply(install: &Path, project: &str) -> Result<(), String> {
             abs_path.display()
         ));
     }
+    scanner::clean_path(&abs_path).ok_or_else(|| format!("Failed to resolve path '{}'", project))
+}
 
+pub fn apply(install: &Path, project: &str) -> Result<(), String> {
+    let file = validate(install, project)?;
     let exe = executable(install).ok_or("Wallpaper Engine executable not found")?;
-    let file = scanner::clean_path(&abs_path)
-        .ok_or_else(|| format!("Failed to resolve path '{}'", project))?;
     let args = ["openWallpaper", "-file", file.as_str()];
 
     if running_executable().is_some() {

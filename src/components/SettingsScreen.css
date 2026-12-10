@@ -99,6 +99,40 @@
   box-sizing: border-box;
 }
 
+.animation-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.select-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  background: #09090b;
+  cursor: pointer;
+}
+
+.select-input optgroup,
+.select-input option {
+  background: #09090b;
+  color: #f4f4f5;
+}
+
+.duration-range {
+  flex: 1 1 120px;
+  accent-color: #e4e4e7;
+}
+
+.duration-value {
+  min-width: 58px;
+  color: #a1a1aa;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 11px;
+  text-align: right;
+}
+
 .text-input::placeholder {
   color: #3f3f46;
 }

@@ -26,6 +26,7 @@ import type {
   WallLayout,
 } from '../types';
 import ColorFilterBar from './ColorFilterBar';
+import { createSandySwap, resolveSandySwapStyle, SANDY_SWAP_DURATION_MS } from '../effects/sandySwap';
 import './Shardflow.css';
 import './Styleflow.css';
 
@@ -34,6 +35,7 @@ interface StyleflowProps {
   geometricTile: GeometricTile;
   geometricCurve: GeometricCurve;
   wallLayout: WallLayout;
+  sandySwapStyle: string;
   images: WallpaperEntry[];
   onSetWallpaper: (entry: WallpaperEntry) => void;
   onRefresh?: () => Promise<WallpaperEntry[] | null> | Promise<void> | void;
@@ -136,30 +138,81 @@ function blowAway(
   };
 }
 
+function clearGl(canvas: HTMLCanvasElement | null) {
+  const gl = canvas?.getContext('webgl2');
+  if (!gl) return;
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+}
+
 function SandHero({
   entry,
   hero,
   onApply,
+  swapStyle,
+  virtualIndex,
 }: {
   entry: WallpaperEntry;
   hero: { x: number; y: number; w: number; h: number };
   onApply: () => void;
+  swapStyle: string;
+  virtualIndex: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const swapCanvasRef = useRef<HTMLCanvasElement>(null);
   const shownRef = useRef<HTMLImageElement | null>(null);
+  const prevIndexRef = useRef(virtualIndex);
+  const [swapping, setSwapping] = useState(false);
   const src = convertFileSrc(entry.path);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const dir = Math.sign(virtualIndex - prevIndexRef.current) || 1;
+    prevIndexRef.current = virtualIndex;
     const previous = shownRef.current;
-    const stop = canvas && previous ? blowAway(canvas, previous, hero) : () => {};
+    const style = previous ? resolveSandySwapStyle(swapStyle) : null;
+    let cancelled = false;
+    let frame = 0;
+    const stopClassic =
+      previous && !style && canvasRef.current ? blowAway(canvasRef.current, previous, hero) : () => {};
 
     const next = new Image();
-    next.onload = () => {
-      shownRef.current = next;
-    };
+    // WebGL reads these pixels, which needs the asset protocol's CORS headers
+    next.crossOrigin = 'anonymous';
     next.src = src;
-    return stop;
+    next
+      .decode()
+      .then(() => {
+        if (cancelled) return;
+        shownRef.current = next;
+        const canvas = swapCanvasRef.current;
+        if (!style || !previous || !canvas) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(window.innerWidth * dpr);
+        canvas.height = Math.round(window.innerHeight * dpr);
+        const draw = createSandySwap(canvas, previous, next, hero, style, dir);
+        if (!draw) return;
+
+        setSwapping(true);
+        const started = performance.now();
+        const step = (now: number) => {
+          if (cancelled) return;
+          const p = Math.min(Math.max(now - started, 0) / SANDY_SWAP_DURATION_MS, 1);
+          draw(p, now / 1000);
+          if (p < 1) frame = requestAnimationFrame(step);
+          else setSwapping(false);
+        };
+        frame = requestAnimationFrame(step);
+      })
+      .catch((e) => logFrontend('WARN', `[Sandy] Swap '${style}' failed: ${e}`));
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      stopClassic();
+      clearGl(swapCanvasRef.current);
+      setSwapping(false);
+    };
     // A resize keeps the running animation; only a new wallpaper restarts it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
@@ -167,7 +220,7 @@ function SandHero({
   return (
     <>
       <div
-        className="sand-hero"
+        className={`sand-hero ${swapping ? 'swapping' : ''}`}
         style={{ left: hero.x, top: hero.y, width: hero.w, height: hero.h }}
         onDoubleClick={onApply}
       >
@@ -175,6 +228,7 @@ function SandHero({
         <img src={src} alt={entry.filename} draggable={false} decoding="async" />
       </div>
       <canvas ref={canvasRef} className="sand-canvas" />
+      <canvas ref={swapCanvasRef} className="sand-canvas" />
     </>
   );
 }
@@ -184,6 +238,7 @@ export default function Styleflow({
   geometricTile,
   geometricCurve,
   wallLayout,
+  sandySwapStyle,
   images,
   onSetWallpaper,
   onRefresh,
@@ -428,6 +483,8 @@ export default function Styleflow({
             entry={activeEntry}
             hero={sandyHero(viewport)}
             onApply={() => onSetWallpaper(activeEntry)}
+            swapStyle={sandySwapStyle}
+            virtualIndex={virtualIndex}
           />
         )}
         {poses.map((pose) => {

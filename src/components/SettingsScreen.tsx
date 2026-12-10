@@ -7,7 +7,17 @@ import {
   toggleMainWindow,
   quitApp,
   logFrontend,
+  saveAnimationSettings,
+  animationSettingsFrom,
 } from '../lib/tauri';
+import type { AnimationSettings } from '../lib/tauri';
+import {
+  TRANSITION_FAMILIES,
+  CARD_EFFECT_CHOICES,
+  LAUNCH_ANIMATIONS,
+  MOTION_SPEEDS,
+  SANDY_SWAP_CHOICES,
+} from '../transitions/catalog';
 import type {
   DisplayMode,
   BlurMode,
@@ -107,6 +117,9 @@ export default function SettingsScreen() {
   const [blurBackground, setBlurBackground] = useState(false);
   const [blurMode, setBlurMode] = useState<BlurMode>('fullscreen');
   const [blurSource, setBlurSource] = useState<BlurSource>('wallpaper');
+  const [animation, setAnimation] = useState<AnimationSettings>(() => animationSettingsFrom({ shortcut: '', wallpaper_directory: '' }));
+  const updateAnimation = (patch: Partial<AnimationSettings>) =>
+    setAnimation((current) => ({ ...current, ...patch }));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -126,6 +139,7 @@ export default function SettingsScreen() {
         setBlurBackground(cfg.blur_background ?? false);
         setBlurMode(cfg.blur_mode || 'fullscreen');
         setBlurSource(cfg.blur_source || 'wallpaper');
+        setAnimation(animationSettingsFrom(cfg));
         try {
           const enabled = await isAutostartEnabled();
           setAutostart(enabled);
@@ -179,6 +193,8 @@ export default function SettingsScreen() {
     setStatusMessage(null);
     setIsError(false);
     try {
+      // First, because saveSettings reports a shortcut clash only after saving the rest
+      await saveAnimationSettings(animation);
       await saveSettings(
         shortcut,
         directory,
@@ -454,6 +470,127 @@ export default function SettingsScreen() {
               options={WALL_OPTIONS}
               value={wallLayout}
               onChange={setWallLayout}
+            />
+          )}
+        </section>
+
+        {/* Section: Animations */}
+        <section className="settings-section">
+          <div className="section-meta">
+            <label className="section-label">Animations</label>
+            <p className="section-hint">
+              Transitions and effects from skwd-wall, played when you apply a wallpaper.
+            </p>
+          </div>
+
+          <label className="switch-row">
+            <div className="switch-wrapper">
+              <input
+                type="checkbox"
+                className="switch-input"
+                id="transition-toggle"
+                checked={animation.transitionEnabled}
+                onChange={(e) => updateAnimation({ transitionEnabled: e.target.checked })}
+              />
+              <span className="switch-track" />
+            </div>
+            <span className="switch-label-text">
+              {animation.transitionEnabled ? 'Screen transition (enabled)' : 'Screen transition (disabled)'}
+            </span>
+          </label>
+
+          {animation.transitionEnabled && (
+            <div className="animation-row">
+              <span className="presets-caption">Transition:</span>
+              <select
+                className="text-input select-input"
+                value={animation.transitionEffect}
+                onChange={(e) => updateAnimation({ transitionEffect: e.target.value })}
+              >
+                <option value="random">Random (all but Studio)</option>
+                {TRANSITION_FAMILIES.map((family) => (
+                  <optgroup key={family.label} label={family.label}>
+                    {family.effects.map((effect) => (
+                      <option key={effect.value} value={effect.value}>
+                        {effect.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <input
+                type="range"
+                className="duration-range"
+                min={200}
+                max={3000}
+                step={100}
+                value={animation.transitionDurationMs}
+                onChange={(e) => updateAnimation({ transitionDurationMs: Number(e.target.value) })}
+              />
+              <span className="duration-value">{animation.transitionDurationMs} ms</span>
+            </div>
+          )}
+
+          <div className="animation-row">
+            <span className="presets-caption">Card effect:</span>
+            <select
+              className="text-input select-input"
+              value={animation.cardEffect}
+              onChange={(e) => updateAnimation({ cardEffect: e.target.value })}
+            >
+              <option value="random">Random</option>
+              <option value="none">None</option>
+              {CARD_EFFECT_CHOICES.map((effect) => (
+                <option key={effect.value} value={effect.value}>
+                  {effect.label}
+                </option>
+              ))}
+            </select>
+            {animation.cardEffect !== 'none' && (
+              <>
+                <input
+                  type="range"
+                  className="duration-range"
+                  min={300}
+                  max={3000}
+                  step={100}
+                  value={animation.cardEffectDurationMs}
+                  onChange={(e) => updateAnimation({ cardEffectDurationMs: Number(e.target.value) })}
+                />
+                <span className="duration-value">{animation.cardEffectDurationMs} ms</span>
+              </>
+            )}
+          </div>
+
+          <div className="animation-row">
+            <span className="presets-caption">Sandy swap:</span>
+            <select
+              className="text-input select-input"
+              value={animation.sandySwapStyle}
+              onChange={(e) => updateAnimation({ sandySwapStyle: e.target.value })}
+            >
+              <option value="random">Random</option>
+              <option value="classic">Classic (sand blows away)</option>
+              {SANDY_SWAP_CHOICES.map((style) => (
+                <option key={style.value} value={style.value}>
+                  {style.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <ChipRow
+            caption="Opening"
+            options={LAUNCH_ANIMATIONS}
+            value={animation.launchAnimation}
+            onChange={(launchAnimation) => updateAnimation({ launchAnimation })}
+          />
+          {animation.launchAnimation !== 'none' && (
+            <ChipRow
+              caption="Speed"
+              options={MOTION_SPEEDS}
+              value={animation.launchSpeed}
+              onChange={(launchSpeed) => updateAnimation({ launchSpeed })}
             />
           )}
         </section>

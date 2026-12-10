@@ -40,6 +40,24 @@
         "shadow": true,
         "visible": false,
         "url": "index.html#settings"
+      },
+      {
+        "label": "transition",
+        "title": "carousel - Transition",
+        "width": 800,
+        "height": 600,
+        "x": -32000,
+        "y": -32000,
+        "resizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "url": "index.html#transition"
       }
     ],
     "security": {

@@ -41,6 +41,14 @@ export interface AppConfig {
   geometric_tile?: GeometricTile;
   geometric_curve?: GeometricCurve;
   wall_layout?: WallLayout;
+  transition_enabled?: boolean;
+  transition_effect?: string;
+  transition_duration_ms?: number;
+  card_effect?: string;
+  card_effect_duration_ms?: number;
+  launch_animation?: string;
+  launch_speed?: string;
+  sandy_swap_style?: string;
   blur_background?: boolean;
   blur_mode?: BlurMode;
   blur_source?: BlurSource;

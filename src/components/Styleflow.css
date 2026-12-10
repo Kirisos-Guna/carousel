@@ -105,6 +105,10 @@
   -webkit-user-drag: none;
 }
 
+.sand-hero.swapping img {
+  opacity: 0;
+}
+
 .sand-canvas {
   position: absolute;
   inset: 0;
