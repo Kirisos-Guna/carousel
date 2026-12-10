@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import SetupScreen from './components/SetupScreen';
 import SettingsScreen from './components/SettingsScreen';
+import TransitionOverlay from './components/TransitionOverlay';
 import AutostartPromptModal from './components/AutostartPromptModal';
 import Coverflow from './components/Coverflow';
 import Shardflow from './components/Shardflow';
@@ -17,7 +18,12 @@ import {
   getBackdrop,
   hasWallpaperSource,
   wallpaperSourceKey,
+  setPreventHide,
+  animationSettingsFrom,
 } from './lib/tauri';
+import type { AnimationSettings } from './lib/tauri';
+import { playCardEffect, resolveCardEffect } from './effects/cardEffects';
+import { playLaunchAnimation, primeLaunchAnimation } from './lib/launchAnimation';
 import { filterAndSortWallpapers } from './lib/colorFilter';
 import { isStyleflowMode, parseDisplayMode, rollStyle } from './lib/styleLayouts';
 import type { StyleRoll } from './lib/styleLayouts';
@@ -37,6 +43,9 @@ export default function App() {
   if (window.location.hash === '#settings') {
     return <SettingsScreen />;
   }
+  if (window.location.hash === '#transition') {
+    return <TransitionOverlay />;
+  }
 
   const [hasDirectory, setHasDirectory] = useState<boolean | null>(null);
   const [showAutostartPrompt, setShowAutostartPrompt] = useState(false);
@@ -44,6 +53,7 @@ export default function App() {
   const [geometricTile, setGeometricTile] = useState<GeometricTile>('hexagon');
   const [geometricCurve, setGeometricCurve] = useState<GeometricCurve>('flat');
   const [wallLayout, setWallLayout] = useState<WallLayout>('uniform');
+  const [sandySwapStyle, setSandySwapStyle] = useState('random');
   const [blurBackground, setBlurBackground] = useState<boolean>(false);
   const [blurMode, setBlurMode] = useState<BlurMode>('fullscreen');
   const [blurSource, setBlurSource] = useState<BlurSource>('wallpaper');
@@ -60,8 +70,13 @@ export default function App() {
 
   const styleRollRef = useRef<StyleRoll | null>(null);
   const styleRollSeenRef = useRef(false);
+  // Read when the gallery shows or applies, never rendered, so a ref is enough
+  const animationRef = useRef<AnimationSettings>(animationSettingsFrom({} as AppConfig));
+  const applyingRef = useRef(false);
 
   const applyStyleConfig = useCallback((config: AppConfig, isShow = false) => {
+    animationRef.current = animationSettingsFrom(config);
+    setSandySwapStyle(animationRef.current.sandySwapStyle);
     const mode = parseDisplayMode(config.display_mode);
     if (mode === 'random') {
       // A roll made while hidden is kept for the first show, so no style is dealt unseen
@@ -230,10 +245,19 @@ export default function App() {
     // Focus also fires while the gallery stays open, so only a real show re-rolls Random
     const handleFocus = () => handleReopen(false);
     window.addEventListener('focus', handleFocus);
-    const unlistenPromise = listen('window-shown', () => handleReopen(true));
+    const unlistenPromise = listen('window-shown', () => {
+      const { launchAnimation, launchSpeed } = animationRef.current;
+      playLaunchAnimation(launchAnimation, launchSpeed);
+      handleReopen(true);
+    });
+    const handleVisibility = () => {
+      if (document.hidden) primeLaunchAnimation(animationRef.current.launchAnimation);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
       unlistenPromise.then((unlisten) => unlisten());
     };
   }, [refresh, applyStyleConfig]);
@@ -250,12 +274,32 @@ export default function App() {
   }, [refresh]);
 
   const handleSetWallpaper = useCallback(async (entry: WallpaperEntry) => {
+    if (applyingRef.current) return;
+    applyingRef.current = true;
+    let removeEffect = () => {};
     try {
+      const { cardEffect, cardEffectDurationMs } = animationRef.current;
+      const effect = resolveCardEffect(cardEffect);
+      if (effect) {
+        // Keep the gallery up for the whole effect, even if focus moves
+        await setPreventHide(true);
+        try {
+          removeEffect = await playCardEffect(effect, cardEffectDurationMs);
+        } catch (e) {
+          logFrontend('WARN', `[CardEffect] '${effect}' failed: ${e}`);
+        } finally {
+          await setPreventHide(false);
+        }
+      }
       await setWallpaper(entry);
       setLastWallpaper(entry.path);
       await getCurrentWindow().hide();
     } catch (e) {
       console.error('Failed to set wallpaper:', e);
+    } finally {
+      applyingRef.current = false;
+      // The window is hidden by now, so the card can go back to normal unseen
+      setTimeout(removeEffect, 400);
     }
   }, []);
 
@@ -316,6 +360,7 @@ export default function App() {
           geometricTile={geometricTile}
           geometricCurve={geometricCurve}
           wallLayout={wallLayout}
+          sandySwapStyle={sandySwapStyle}
           images={filteredImages}
           onSetWallpaper={handleSetWallpaper}
           onRefresh={handleRefresh}

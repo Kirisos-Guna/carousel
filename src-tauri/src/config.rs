@@ -32,6 +32,92 @@ pub const WALL_LAYOUTS: &[&str] = &[
     "cylinder",
 ];
 
+/// Ported from skwd-paper; "random" draws from all but the long Studio presets.
+pub const TRANSITION_EFFECTS: &[&str] = &[
+    "random",
+    "pixelate",
+    "iris",
+    "glitch",
+    "voronoi-shatter",
+    "heat-melt",
+    "plasma-flow",
+    "ink-splash",
+    "smoke",
+    "chromatic-bloom",
+    "inkwell-drop",
+    "pixelfade-wave",
+    "soft-warp-fade",
+    "zoom-blur-pull",
+    "mosaic-tumble",
+    "crosswarp",
+    "morph",
+    "circle-crop",
+    "colour-distance",
+    "crossfade",
+    "directional",
+    "directional-scaled",
+    "glitch-displace",
+    "polka-dots-curtain",
+    "puzzle-right",
+    "crosshatch",
+    "directional-wipe",
+    "fadecolor",
+    "parametric-glitch",
+    "perlin",
+    "randomsquares",
+    "photo-cutout",
+    "slat-turn",
+    "crop-relay",
+    "sunlit-arcade",
+    "paper-heart",
+    "sand-bloom",
+    "sand-maelstrom",
+    "sand-murmuration",
+    "sand-donut",
+    "sand-globe",
+    "sand-helix",
+    "sand-galaxy",
+    "sand-mobius",
+    "sand-tornado",
+];
+/// Ported from skwd-wall's card flip shader; played on the card being applied.
+pub const CARD_EFFECTS: &[&str] = &[
+    "random",
+    "none",
+    "ignite",
+    "edge-fracture",
+    "tonal-wipe",
+    "ash",
+    "depth-parallax",
+    "bokeh-bloom",
+    "light-streaks",
+    "voxel-extrude",
+    "pixel-sort",
+    "rack-focus",
+    "topographic",
+    "tonal-layers",
+];
+pub const LAUNCH_ANIMATIONS: &[&str] = &["rise", "none", "fade", "zoom"];
+pub const MOTION_SPEEDS: &[&str] = &["standard", "fast", "slow"];
+/// "classic" keeps Carousel's own sand blow-away; the rest are skwd-wall Sandy swap styles.
+pub const SANDY_SWAP_STYLES: &[&str] = &[
+    "random",
+    "classic",
+    "vortex",
+    "hourglass",
+    "castle",
+    "saltation",
+    "pour",
+    "orbit",
+    "burst",
+    "weave",
+    "bloom",
+    "flock",
+    "ring",
+];
+pub const TRANSITION_DURATION_MS: (u32, u32) = (200, 10_000);
+pub const CARD_EFFECT_DURATION_MS: (u32, u32) = (300, 5_000);
+
 /// Returns `value` when it is one of `allowed`, otherwise the first allowed value.
 pub fn pick_option(value: &str, allowed: &[&str]) -> String {
     let picked = allowed.iter().find(|option| **option == value);
@@ -48,6 +134,38 @@ fn default_geometric_curve() -> String {
 
 fn default_wall_layout() -> String {
     WALL_LAYOUTS[0].to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_transition_effect() -> String {
+    TRANSITION_EFFECTS[0].to_string()
+}
+
+fn default_transition_duration_ms() -> u32 {
+    900
+}
+
+fn default_card_effect() -> String {
+    CARD_EFFECTS[0].to_string()
+}
+
+fn default_card_effect_duration_ms() -> u32 {
+    1100
+}
+
+fn default_launch_animation() -> String {
+    LAUNCH_ANIMATIONS[0].to_string()
+}
+
+fn default_launch_speed() -> String {
+    MOTION_SPEEDS[0].to_string()
+}
+
+fn default_sandy_swap_style() -> String {
+    SANDY_SWAP_STYLES[0].to_string()
 }
 
 fn default_blur_mode() -> String {
@@ -74,6 +192,22 @@ pub struct AppConfig {
     pub geometric_curve: String,
     #[serde(default = "default_wall_layout")]
     pub wall_layout: String,
+    #[serde(default = "default_true")]
+    pub transition_enabled: bool,
+    #[serde(default = "default_transition_effect")]
+    pub transition_effect: String,
+    #[serde(default = "default_transition_duration_ms")]
+    pub transition_duration_ms: u32,
+    #[serde(default = "default_card_effect")]
+    pub card_effect: String,
+    #[serde(default = "default_card_effect_duration_ms")]
+    pub card_effect_duration_ms: u32,
+    #[serde(default = "default_launch_animation")]
+    pub launch_animation: String,
+    #[serde(default = "default_launch_speed")]
+    pub launch_speed: String,
+    #[serde(default = "default_sandy_swap_style")]
+    pub sandy_swap_style: String,
     #[serde(default)]
     pub blur_background: bool,
     #[serde(default = "default_blur_mode")]
@@ -100,6 +234,14 @@ impl Default for AppConfig {
             geometric_tile: default_geometric_tile(),
             geometric_curve: default_geometric_curve(),
             wall_layout: default_wall_layout(),
+            transition_enabled: true,
+            transition_effect: default_transition_effect(),
+            transition_duration_ms: default_transition_duration_ms(),
+            card_effect: default_card_effect(),
+            card_effect_duration_ms: default_card_effect_duration_ms(),
+            launch_animation: default_launch_animation(),
+            launch_speed: default_launch_speed(),
+            sandy_swap_style: default_sandy_swap_style(),
             blur_background: false,
             blur_mode: default_blur_mode(),
             blur_source: default_blur_source(),
@@ -314,6 +456,29 @@ mod tests {
         assert_eq!(pick_option("nonsense", DISPLAY_MODES), "carousel");
         assert_eq!(pick_option("masonry", WALL_LAYOUTS), "masonry");
         assert_eq!(pick_option("", GEOMETRIC_CURVES), "flat");
+    }
+
+    #[test]
+    fn test_config_without_animation_options_gets_defaults() {
+        let json = r#"{"shortcut": "Alt+W", "wallpaper_directory": ""}"#;
+        let config: AppConfig = serde_json::from_str(json).expect("should parse");
+        assert!(config.transition_enabled);
+        assert_eq!(config.transition_effect, "random");
+        assert_eq!(config.transition_duration_ms, 900);
+        assert_eq!(config.card_effect, "random");
+        assert_eq!(config.launch_animation, "rise");
+        assert_eq!(config.launch_speed, "standard");
+        assert_eq!(config.sandy_swap_style, "random");
+    }
+
+    #[test]
+    fn test_animation_option_lists_hold_every_ported_effect() {
+        // 35 skwd-paper shader transitions and 9 sand transitions, plus "random"
+        assert_eq!(TRANSITION_EFFECTS.len(), 45);
+        // 12 skwd-wall card effects, plus "random" and "none"
+        assert_eq!(CARD_EFFECTS.len(), 14);
+        // 11 skwd-wall Sandy swap styles, plus "random" and "classic"
+        assert_eq!(SANDY_SWAP_STYLES.len(), 13);
     }
 
     #[test]

@@ -1,7 +1,53 @@
+use std::io::Cursor;
+use std::path::Path;
+
+/// A captured screen region as tightly packed RGB bytes.
+pub struct Frame {
+    pub rgb: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Frame {
+    pub fn encode_jpeg(&self, quality: u8) -> Option<Vec<u8>> {
+        let mut buf = Cursor::new(Vec::new());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality)
+            .encode(&self.rgb, self.width, self.height, image::ExtendedColorType::Rgb8)
+            .ok()?;
+        Some(buf.into_inner())
+    }
+
+    pub fn save_jpeg(&self, path: &Path, quality: u8) -> Option<()> {
+        std::fs::write(path, self.encode_jpeg(quality)?).ok()
+    }
+
+    /// Per-pixel luma, used to compare small probes of the screen.
+    pub fn luma(&self) -> Vec<u8> {
+        self.rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| ((p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) >> 8) as u8)
+            .collect()
+    }
+}
+
+/// Mean absolute difference between two equally sized luma probes, 0-255.
+pub fn luma_difference(a: &[u8], b: &[u8]) -> f32 {
+    if a.is_empty() || a.len() != b.len() {
+        return 255.0;
+    }
+    let total: u64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs() as u64)
+        .sum();
+    total as f32 / a.len() as f32
+}
+
+/// Copies a screen region, downscaling it to at most `max_width` pixels wide.
 #[cfg(target_os = "windows")]
-pub fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32) -> Option<String> {
-    use base64::Engine;
-    use std::io::Cursor;
+pub fn capture_rgb(x: i32, y: i32, width: i32, height: i32, max_width: i32) -> Option<Frame> {
     use std::ptr::null_mut;
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
@@ -9,12 +55,11 @@ pub fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32) -> Opt
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, SRCCOPY,
     };
 
-    if width <= 0 || height <= 0 {
+    if width <= 0 || height <= 0 || max_width <= 0 {
         return None;
     }
 
-    // Scale to high quality 1280px width (clean downsample with full color fidelity)
-    let scale = (width as f64 / 1280.0).max(1.0);
+    let scale = (width as f64 / max_width as f64).max(1.0);
     let target_w = (width as f64 / scale).round() as i32;
     let target_h = (height as f64 / scale).round() as i32;
 
@@ -109,31 +154,45 @@ pub fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32) -> Opt
         }
 
         // Convert BGRA to RGB
-        let pixel_count = (target_w * target_h) as usize;
-        let mut rgb_bytes = Vec::with_capacity(pixel_count * 3);
-        for i in 0..pixel_count {
-            let b = raw_bytes[i * 4];
-            let g = raw_bytes[i * 4 + 1];
-            let r = raw_bytes[i * 4 + 2];
-            rgb_bytes.push(r);
-            rgb_bytes.push(g);
-            rgb_bytes.push(b);
-        }
+        let rgb = raw_bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|bgra| [bgra[2], bgra[1], bgra[0]])
+            .collect();
 
-        let mut buf = Cursor::new(Vec::new());
-        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 88);
-        if encoder
-            .encode(
-                &rgb_bytes,
-                target_w as u32,
-                target_h as u32,
-                image::ExtendedColorType::Rgb8,
-            )
-            .is_err()
-        {
-            return None;
-        }
+        Some(Frame {
+            rgb,
+            width: target_w as u32,
+            height: target_h as u32,
+        })
+    }
+}
 
-        Some(base64::engine::general_purpose::STANDARD.encode(buf.into_inner()))
+#[cfg(target_os = "windows")]
+pub fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32) -> Option<String> {
+    use base64::Engine;
+
+    // Scale to high quality 1280px width (clean downsample with full color fidelity)
+    let jpeg = capture_rgb(x, y, width, height, 1280)?.encode_jpeg(88)?;
+    Some(base64::engine::general_purpose::STANDARD.encode(jpeg))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_luma_difference() {
+        assert_eq!(luma_difference(&[10, 20, 30], &[10, 20, 30]), 0.0);
+        assert_eq!(luma_difference(&[0, 0], &[10, 30]), 20.0);
+        assert_eq!(luma_difference(&[1, 2], &[1]), 255.0);
+    }
+
+    #[test]
+    fn test_frame_luma_weights_green_most() {
+        let frame = Frame { rgb: vec![255, 0, 0, 0, 255, 0, 0, 0, 255], width: 3, height: 1 };
+        let luma = frame.luma();
+        assert!(luma[1] > luma[0] && luma[0] > luma[2]);
     }
 }

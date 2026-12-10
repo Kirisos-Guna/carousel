@@ -2,6 +2,7 @@ mod capture;
 mod config;
 mod logger;
 mod scanner;
+mod transition;
 mod wallpaper;
 mod wallpaper_engine;
 
@@ -48,6 +49,27 @@ pub struct AppState {
     pub last_shown: Mutex<std::time::Instant>,
     pub backdrop: Mutex<Option<String>>,
     pub cache_dir: std::path::PathBuf,
+    /// Thumbnails from the last scan, for transitions that show the library
+    pub thumbnails: Mutex<Vec<String>>,
+}
+
+/// Up to `count` thumbnails starting at a time-seeded offset, so each run shows a different set.
+fn sample_thumbnails(thumbnails: &[String], count: usize) -> Vec<String> {
+    if thumbnails.is_empty() {
+        return Vec::new();
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as usize)
+        .unwrap_or(0);
+    let start = nanos % thumbnails.len();
+    thumbnails
+        .iter()
+        .cycle()
+        .skip(start)
+        .take(count.min(thumbnails.len()))
+        .cloned()
+        .collect()
 }
 
 #[cfg(target_os = "windows")]
@@ -280,10 +302,15 @@ fn scan_wallpapers(
     );
     let res = collect_wallpapers(&app, &config, &state.cache_dir);
     match &res {
-        Ok(entries) => app_info!(
-            "[Command] scan_wallpapers succeeded with {} images",
-            entries.len()
-        ),
+        Ok(entries) => {
+            app_info!(
+                "[Command] scan_wallpapers succeeded with {} images",
+                entries.len()
+            );
+            if let Ok(mut thumbnails) = state.thumbnails.lock() {
+                *thumbnails = entries.iter().map(|e| e.thumbnail.clone()).collect();
+            }
+        }
         Err(e) => app_error!("[Command] scan_wallpapers failed: {}", e),
     }
     res
@@ -303,26 +330,73 @@ fn set_wallpaper(
         None
     };
 
-    let clean_path = match project {
+    // Everything is validated here, because a transition applies on a background thread
+    let (clean_path, target) = match project {
         Some(project) => {
             let install = install.ok_or("Wallpaper Engine installation not found")?;
-            wallpaper_engine::apply(&install, &project)?;
+            let project = wallpaper_engine::validate(&install, &project)?;
             // Galleries match last_wallpaper against entry.path, which is the preview here
-            scanner::clean_path(std::path::Path::new(&path))
-                .ok_or_else(|| format!("Failed to resolve path '{}'", path))?
+            let clean_path = scanner::clean_path(std::path::Path::new(&path))
+                .ok_or_else(|| format!("Failed to resolve path '{}'", path))?;
+            (clean_path, transition::Target::Engine { install, project })
         }
         None => {
-            let clean_path = wallpaper::set_wallpaper(&path)?;
-            if let Some(install) = &install {
-                wallpaper_engine::close_wallpapers(install);
-            }
-            clean_path
+            let clean_path = wallpaper::resolve(&path)?;
+            let target = transition::Target::Image { path: clean_path.clone(), engine: install };
+            (clean_path, target)
         }
     };
 
     config.last_wallpaper = Some(clean_path.clone());
     config.save(&app);
-    app_info!("[Wallpaper] Wallpaper set and saved to config: '{}'", clean_path);
+    app_info!("[Wallpaper] Applying and saved to config: '{}'", clean_path);
+
+    if !config.transition_enabled {
+        return target.apply();
+    }
+    let options = transition::Options {
+        effect: config.transition_effect.clone(),
+        duration_ms: config.transition_duration_ms,
+        thumbs: sample_thumbnails(&state.thumbnails.lock().map_err(|e| e.to_string())?, 14),
+    };
+    drop(config);
+    transition::play(&app, target, options, state.cache_dir.clone())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnimationSettings {
+    transition_enabled: bool,
+    transition_effect: String,
+    transition_duration_ms: u32,
+    card_effect: String,
+    card_effect_duration_ms: u32,
+    launch_animation: String,
+    launch_speed: String,
+    sandy_swap_style: String,
+}
+
+#[tauri::command]
+fn save_animation_settings(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    settings: AnimationSettings,
+) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let (min, max) = config::TRANSITION_DURATION_MS;
+    let (card_min, card_max) = config::CARD_EFFECT_DURATION_MS;
+    config.transition_enabled = settings.transition_enabled;
+    config.transition_effect =
+        config::pick_option(&settings.transition_effect, config::TRANSITION_EFFECTS);
+    config.transition_duration_ms = settings.transition_duration_ms.clamp(min, max);
+    config.card_effect = config::pick_option(&settings.card_effect, config::CARD_EFFECTS);
+    config.card_effect_duration_ms = settings.card_effect_duration_ms.clamp(card_min, card_max);
+    config.launch_animation =
+        config::pick_option(&settings.launch_animation, config::LAUNCH_ANIMATIONS);
+    config.launch_speed = config::pick_option(&settings.launch_speed, config::MOTION_SPEEDS);
+    config.sandy_swap_style =
+        config::pick_option(&settings.sandy_swap_style, config::SANDY_SWAP_STYLES);
+    config.save(&app);
     Ok(())
 }
 
@@ -627,6 +701,7 @@ pub fn run() {
                 last_shown: Mutex::new(std::time::Instant::now()),
                 backdrop: Mutex::new(None),
                 cache_dir: cache_dir.clone(),
+                thumbnails: Mutex::new(Vec::new()),
             });
 
             // Extend asset protocol scope for the wallpaper directory
@@ -654,6 +729,10 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     strip_main_window_decorations(&window);
                     apply_window_blur_and_size(&window, &config);
+                }
+                if let Some(overlay) = app.get_webview_window(transition::OVERLAY_LABEL) {
+                    strip_main_window_decorations(&overlay);
+                    let _ = overlay.set_ignore_cursor_events(true);
                 }
             }
 
@@ -796,6 +875,7 @@ pub fn run() {
             set_wallpaper,
             get_config,
             set_wallpaper_directory,
+            save_animation_settings,
             enable_wallpaper_engine,
             save_settings,
             is_autostart_enabled,

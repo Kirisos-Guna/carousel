@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
   "description": "Capability for the main window of carousel",
-  "windows": ["main", "settings"],
+  "windows": ["main", "settings", "transition"],
   "platforms": ["windows"],
   "permissions": [
     "core:default",

@@ -40,6 +40,34 @@ export async function setWallpaper(entry: WallpaperEntry): Promise<void> {
   return invoke('set_wallpaper', { path: entry.path, project: entry.project ?? null });
 }
 
+export interface AnimationSettings {
+  transitionEnabled: boolean;
+  transitionEffect: string;
+  transitionDurationMs: number;
+  cardEffect: string;
+  cardEffectDurationMs: number;
+  launchAnimation: string;
+  launchSpeed: string;
+  sandySwapStyle: string;
+}
+
+export function animationSettingsFrom(config: AppConfig): AnimationSettings {
+  return {
+    transitionEnabled: config.transition_enabled ?? true,
+    transitionEffect: config.transition_effect ?? 'random',
+    transitionDurationMs: config.transition_duration_ms ?? 900,
+    cardEffect: config.card_effect ?? 'random',
+    cardEffectDurationMs: config.card_effect_duration_ms ?? 1100,
+    launchAnimation: config.launch_animation ?? 'rise',
+    launchSpeed: config.launch_speed ?? 'standard',
+    sandySwapStyle: config.sandy_swap_style ?? 'random',
+  };
+}
+
+export async function saveAnimationSettings(settings: AnimationSettings): Promise<void> {
+  return invoke('save_animation_settings', { settings });
+}
+
 export async function enableWallpaperEngine(): Promise<void> {
   return invoke('enable_wallpaper_engine');
 }

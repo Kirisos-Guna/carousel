@@ -171,22 +171,54 @@ Select the gallery style in Settings:
 
 In Geometric and Wall, the arrow keys (or `h`, `j`, `k`, `l`) move in all four directions.
 
-The Depth, Geometric, Wall, Sandy, Card Hand, Collection and Duel styles are original
+The Depth, Geometric, Wall, Sandy, Card Hand, Collection and Duel layouts are original
 recreations of the picker styles in [Ryoku](https://github.com/Ryoku-dev/ryoku) and
-[skwd-wall](https://github.com/liixini/skwd-wall). They do not contain code from those projects.
+[skwd-wall](https://github.com/liixini/skwd-wall). The animations in the next section are ported
+from skwd-wall.
 
-### 6.4 Global Shortcut
+### 6.4 Animations
+
+Carousel includes the animations from [skwd-wall](https://github.com/liixini/skwd-wall) and its
+wallpaper engine [skwd-paper](https://github.com/liixini/skwd-paper). Set them in
+**Settings > Animations**.
+
+| Animation        | Count | When it plays                                                        |
+| ---------------- | ----- | -------------------------------------------------------------------- |
+| Screen transition | 44   | After you apply a wallpaper, from the old desktop to the new one.     |
+| Card effect      | 12    | On the selected card, just before the wallpaper is applied.          |
+| Sandy swap       | 11    | In the Sandy style, when you move to another wallpaper.              |
+| Opening          | 3     | When the gallery opens: fade, rise or zoom.                          |
+
+The screen transitions come in six families: Fade, Wipe, Warp, Break up, Sand and Studio.
+**Random** picks every transition once before it repeats any. It leaves out the Studio
+transitions, because they run for 3 to 4 seconds. skwd-paper's "drawing" transition is not
+included, because it needs a separately installed drawing model.
+
+How a screen transition works on Windows:
+
+1. Carousel captures the screen.
+2. A full-screen overlay shows that capture, and the wallpaper changes behind it.
+3. Carousel captures the result and plays the transition from the old frame to the new one.
+4. The overlay disappears.
+
+The overlay covers the primary monitor only, and it covers open windows too. With a Wallpaper
+Engine wallpaper, the transition starts once Wallpaper Engine has loaded the scene, which takes
+1 to 3 seconds. To skip transitions, turn off **Screen transition**.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the licenses of the ported code.
+
+### 6.5 Global Shortcut
 
 1. Click an available preset (`Alt+W`, `Ctrl+Alt+W`, `Alt+Space`, `Ctrl+Shift+W`).
 2. Alternatively, enter a custom key combination in the input field.
 3. Click `Save changes` to apply the new shortcut.
 
-### 6.5 Reload Directory Shortcut
+### 6.6 Reload Directory Shortcut
 
 Press `R` while the wallpaper gallery is open to check for newly added or removed images.
 This shortcut is built into the application and cannot be changed.
 
-### 6.6 Configuration Storage
+### 6.7 Configuration Storage
 
 The application saves settings in a JSON file at this location:
 

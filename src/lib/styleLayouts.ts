@@ -45,7 +45,7 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 /** Deals every item once in random order, reshuffling so no item repeats back to back. */
-class ShuffleBag<T> {
+export class ShuffleBag<T> {
   private remaining: T[] = [];
   last: T;
 
